@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>ca.wealthgameplan.chatstack.hermes-agent</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-c</string>
+    <string>source ~/.hermes/.env &amp;&amp; exec hermes-agent serve --port "${LISTEN_PORT:-8642}"</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- Substituted at install time by 01-hermes-agent.sh -->
+    <key>HOME</key>
+    <string>/Users/adrianolaratta</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+
+  <!-- Restart if it crashes -->
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+
+  <!-- Log files — same pattern as other chatstack agents -->
+  <key>StandardOutPath</key>
+  <string>/tmp/hermes-agent.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/hermes-agent.err</string>
+
+  <!-- Throttle restarts — wait 10s before restarting on crash -->
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+</dict>
+</plist>

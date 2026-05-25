@@ -1,0 +1,136 @@
+name: Install Chat Stack Tooling
+
+# Trigger manually from GitHub → Actions → "Run workflow"
+# Requires this Mac to be registered as a self-hosted runner:
+#   GitHub → repo Settings → Actions → Runners → New self-hosted runner → macOS
+#   Follow the token-based steps, then run ./run.sh on your Mac.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tools:
+        description: >
+          Which tools to install. Comma-separated list of numbers (e.g. "1,2,3")
+          or "all" to run everything. Options:
+          1=hermes-agent  2=brave-search-mcp  3=playwright-mcp
+          4=chrome-devtools-mcp  5=crawl4ai  6=presenton
+          7=anthropic-plugin-dirs  8=mem0  9=postiz
+          10=n8n  11=twenty-crm  12=virattt-dexter
+        required: true
+        default: "1"
+        type: string
+
+      dry_run:
+        description: "Dry run — print what would run without executing installs"
+        required: false
+        default: "false"
+        type: boolean
+
+jobs:
+  install:
+    # Runs on your Mac registered as a self-hosted runner
+    runs-on: self-hosted
+
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: claude/chat-stack-memory-tooling-t1v5R
+
+      - name: Resolve script list
+        id: resolve
+        shell: bash
+        run: |
+          TOOL_INPUT="${{ github.event.inputs.tools }}"
+          SCRIPT_DIR=".claude/tooling"
+          ALL_SCRIPTS=(
+            "01-hermes-agent.sh"
+            "02-brave-search-mcp.sh"
+            "03-playwright-mcp.sh"
+            "04-chrome-devtools-mcp.sh"
+            "05-crawl4ai.sh"
+            "06-presenton.sh"
+            "07-anthropic-plugin-dirs.sh"
+            "08-mem0.sh"
+            "09-postiz.sh"
+            "10-n8n.sh"
+            "11-twenty-crm.sh"
+            "12-virattt-dexter.sh"
+          )
+
+          if [ "$TOOL_INPUT" = "all" ]; then
+            SELECTED=("${ALL_SCRIPTS[@]}")
+          else
+            IFS=',' read -ra NUMS <<< "$TOOL_INPUT"
+            SELECTED=()
+            for n in "${NUMS[@]}"; do
+              n=$(echo "$n" | tr -d ' ')
+              idx=$((n - 1))
+              if [ $idx -ge 0 ] && [ $idx -lt ${#ALL_SCRIPTS[@]} ]; then
+                SELECTED+=("${ALL_SCRIPTS[$idx]}")
+              else
+                echo "WARNING: Tool number $n is out of range (1-${#ALL_SCRIPTS[@]}) — skipped"
+              fi
+            done
+          fi
+
+          echo "scripts=${SELECTED[*]}" >> "$GITHUB_OUTPUT"
+          echo "Selected scripts: ${SELECTED[*]}"
+
+      - name: Dry run — show what would execute
+        if: ${{ github.event.inputs.dry_run == 'true' }}
+        shell: bash
+        run: |
+          echo "=== DRY RUN ==="
+          for script in ${{ steps.resolve.outputs.scripts }}; do
+            echo "  Would run: .claude/tooling/$script"
+          done
+          echo "=== END DRY RUN — no changes made ==="
+
+      - name: Run selected install scripts
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        shell: bash
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
+          FINANCIAL_DATASETS_API_KEY: ${{ secrets.FINANCIAL_DATASETS_API_KEY }}
+        run: |
+          set -euo pipefail
+          chmod +x .claude/tooling/*.sh
+          FAILED=()
+
+          for script in ${{ steps.resolve.outputs.scripts }}; do
+            echo ""
+            echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+            echo "  Running: $script"
+            echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+            if bash ".claude/tooling/$script"; then
+              echo "✅ $script succeeded"
+            else
+              echo "❌ $script failed"
+              FAILED+=("$script")
+            fi
+          done
+
+          if [ ${#FAILED[@]} -gt 0 ]; then
+            echo ""
+            echo "The following scripts failed:"
+            for f in "${FAILED[@]}"; do echo "  • $f"; done
+            exit 1
+          fi
+
+          echo ""
+          echo "✅ All selected installs completed."
+
+      - name: Verify chatstack services
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        shell: bash
+        run: |
+          echo "=== launchd chatstack services ==="
+          launchctl list | grep chatstack || echo "(none running)"
+          echo ""
+          echo "=== Hermes Agent health ==="
+          curl -sf http://localhost:8642/v1/models | python3 -m json.tool | head -20 || \
+            echo "(Hermes Agent not running or not installed this run)"
